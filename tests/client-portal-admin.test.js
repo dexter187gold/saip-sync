@@ -442,7 +442,7 @@ test('customer can self-register only from their own valid magic-link invitation
   })
   h.workspaces['owner-1'] = { data: {
     company: { name: 'Workshop One', email: 'office@example.com' },
-    clients: [{ id: 'client-1', name: 'Client One', email: 'client@example.com' }],
+    clients: [{ id: 'client-1', name: 'Client One', email: 'newcustomer@example.com' }],
     invoices: [{ id: 'inv-1', clientId: 'client-1', total: 100, status: 'unpaid' }],
     quotes: [], tickets: [], payments: [],
   }, version: 1 }
@@ -453,24 +453,24 @@ test('customer can self-register only from their own valid magic-link invitation
   assert.equal(wrongEmail.statusCode, 403)
 
   const created = await h.call('POST', '/api/client-portal/register-from-link', {
-    body: { inviteToken, email: 'client@example.com', name: 'Client One', pin: '654321' },
+    body: { inviteToken, email: 'newcustomer@example.com', name: 'Client One', pin: '654321' },
   })
   assert.equal(created.statusCode, 201)
   assert.equal(created.payload.ok, true)
-  assert.equal(created.payload.user.email, 'client@example.com')
+  assert.equal(created.payload.user.email, 'newcustomer@example.com')
   assert.ok(created.payload.token)
 
   const accounts = JSON.parse(fs.readFileSync(path.join(h.dir, 'client_portal_accounts.json'), 'utf8'))
-  assert.equal(accounts['owner-1::client@example.com'].registrationSource, 'magic_link_invitation')
-  assert.equal(bcrypt.compareSync('654321', accounts['owner-1::client@example.com'].pin_hash), true)
+  assert.equal(accounts['owner-1::newcustomer@example.com'].registrationSource, 'magic_link_invitation')
+  assert.equal(bcrypt.compareSync('654321', accounts['owner-1::newcustomer@example.com'].pin_hash), true)
 
   const duplicate = await h.call('POST', '/api/client-portal/register-from-link', {
-    body: { inviteToken, email: 'client@example.com', pin: '111111' },
+    body: { inviteToken, email: 'newcustomer@example.com', pin: '111111' },
   })
   assert.equal(duplicate.statusCode, 409)
 
   const expiredOrUnknown = await h.call('POST', '/api/client-portal/register-from-link', {
-    body: { inviteToken: 'not-a-real-invite', email: 'client@example.com', pin: '123456' },
+    body: { inviteToken: 'not-a-real-invite', email: 'newcustomer@example.com', pin: '123456' },
   })
   assert.equal(expiredOrUnknown.statusCode, 404)
 })
