@@ -68,7 +68,7 @@ function harness(t) {
     middleware({ headers: { authorization: 'Bearer ' + token } }, res, () => { nextCalled = true })
     return { statusCode, payload, nextCalled }
   }
-  return { call, dir, workspaces, authenticateClient, setPortalInvitations(value) { portalInvitations = value || {} }
+  return { call, dir, workspaces, authenticateClient, setPortalInvitations(value) { portalInvitations = value || {} } }
 }
 
 test('owner portal account list is workspace-scoped and excludes secrets/snapshots', async (t) => {
