@@ -231,9 +231,24 @@ function mountPortal(app, ctx) {
     const uid = req.user.id
     const base = (PUBLIC_BASE || '').replace(/\/$/, '')
     const spaOrigin = (process.env.FRONTEND_PUBLIC_URL || process.env.PORTAL_PUBLIC_URL || '').replace(/\/$/, '')
+    const clientPortalBase = (process.env.CLIENT_PORTAL_URL || 'https://sa-invoice-pro-client-portal.pcrepairdex.workers.dev').replace(/\/$/, '')
+    const ws = ownerWorkspace(uid)
     const list = Object.entries(portals)
-      .filter(([, v]) => v.userId === uid)
-      .map(([token, v]) => ({ token, ...v, url: spaOrigin ? `${spaOrigin}/portal/${token}` : `${base}/p/${token}` }))
+      .filter(([, v]) => String(v.userId) === String(uid))
+      .map(([token, v]) => {
+        const client = (ws?.data?.clients || []).find((c) => String(c.id) === String(v.clientId))
+        const expired = !!(v.expires && new Date(v.expires).getTime() <= Date.now())
+        return {
+          token, ...v,
+          clientName: client?.name || client?.company || 'Customer',
+          clientEmail: client?.email || client?.contactEmail || '',
+          expired,
+          publishedAttachmentCount: Array.isArray(v.publishedAttachments) ? v.publishedAttachments.length : 0,
+          url: spaOrigin ? `${spaOrigin}/portal/${encodeURIComponent(token)}` : `${base}/p/${encodeURIComponent(token)}`,
+          inviteUrl: `${clientPortalBase}/?invite=${encodeURIComponent(token)}`,
+        }
+      })
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
     res.json({ ok: true, portals: list })
   })
 
@@ -276,6 +291,24 @@ function mountPortal(app, ctx) {
     row.publishedAttachments = next
     savePortals(portals)
     res.json({ ok: true, published: files.length, total: next.length })
+  })
+
+  app.post('/api/portal/extend', auth, (req, res) => {
+    const token = String(req.body?.token || '')
+    const days = Number(req.body?.days || 30)
+    const row = portals[token]
+    if (!token || !row || String(row.userId) !== String(req.user.id)) {
+      return res.status(404).json({ error: 'Portal link not found in this workspace' })
+    }
+    if (!Number.isFinite(days) || days < 1 || days > 365) {
+      return res.status(400).json({ error: 'Extension must be between 1 and 365 days' })
+    }
+    const currentExpiry = row.expires ? new Date(row.expires).getTime() : Date.now()
+    const baseTime = Number.isFinite(currentExpiry) ? Math.max(Date.now(), currentExpiry) : Date.now()
+    row.expires = new Date(baseTime + days * 86400000).toISOString()
+    row.updatedAt = new Date().toISOString()
+    savePortals(portals)
+    res.json({ ok: true, token, expires: row.expires })
   })
 
   app.post('/api/portal/revoke', auth, (req, res) => {
