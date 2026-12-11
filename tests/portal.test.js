@@ -111,3 +111,47 @@ test('owner can explicitly publish only same-client job attachments to a portal'
     fs.rmSync(dataDir, { recursive: true, force: true })
   }
 })
+
+
+test('owner can manage customer magic links, extend expiry and revoke invitations', () => {
+  const routes = new Map()
+  const app = {
+    get(route, ...handlers) { routes.set('GET ' + route, handlers[handlers.length - 1]) },
+    post(route, ...handlers) { routes.set('POST ' + route, handlers[handlers.length - 1]) },
+  }
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'saip-portal-links-test-'))
+  const uid = 'owner-links'
+  const workspaces = {
+    [uid]: { data: { clients: [{ id: 'client-links', name: 'Workshop Customer', email: 'customer@example.com' }] } },
+  }
+  try {
+    mountPortal(app, { workspaces, auth: (_req, _res, next) => next(), PUBLIC_BASE: 'https://saip-sync.onrender.com', DATA_DIR: dataDir })
+    const invoke = (method, route, req) => {
+      let status = 200
+      let body
+      const res = { status(code) { status = code; return this }, json(value) { body = value; return this } }
+      routes.get(method + ' ' + route)(req, res)
+      return { status, body }
+    }
+    const created = invoke('POST', '/api/portal/create', { user: { id: uid }, body: { clientId: 'client-links', days: 1 } })
+    assert.equal(created.status, 200)
+    const token = created.body.token
+
+    const listed = invoke('GET', '/api/portal/list', { user: { id: uid } })
+    assert.equal(listed.body.portals.length, 1)
+    assert.equal(listed.body.portals[0].clientName, 'Workshop Customer')
+    assert.equal(listed.body.portals[0].clientEmail, 'customer@example.com')
+    assert.match(listed.body.portals[0].inviteUrl, /invite=/)
+
+    const extended = invoke('POST', '/api/portal/extend', { user: { id: uid }, body: { token, days: 30 } })
+    assert.equal(extended.status, 200)
+    assert.ok(new Date(extended.body.expires).getTime() > new Date(created.body.expires).getTime())
+
+    const revoked = invoke('POST', '/api/portal/revoke', { user: { id: uid }, body: { token } })
+    assert.equal(revoked.status, 200)
+    const view = invoke('GET', '/api/portal/:token', { params: { token } })
+    assert.equal(view.status, 404)
+  } finally {
+    fs.rmSync(dataDir, { recursive: true, force: true })
+  }
+})
