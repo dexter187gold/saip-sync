@@ -277,7 +277,7 @@ function mountPortal(app, ctx) {
       addedBytes += bytes
       if (addedBytes > 5000000) return res.status(413).json({ error: 'Share up to 5 MB per upload' })
       const id = String(file.id || crypto.randomUUID())
-      const safeName = String(file.name || 'Job attachment').replace(/[\\/\\r\\n]/g, '_').slice(0, 120)
+      const safeName = String(file.name || 'Job attachment').replace(/[\\/\r\n]/g, '_').slice(0, 120)
       const mime = match[1].toLowerCase()
       if (!['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'text/plain'].includes(mime)) {
         return res.status(415).json({ error: 'Only PDF, JPG, PNG, WebP and text files can be shared' })
