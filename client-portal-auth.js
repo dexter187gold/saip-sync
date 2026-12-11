@@ -23,6 +23,7 @@ function mountClientPortal(app, ctx) {
     loginRateLimit,
     safeEmail,
     git,
+    getPortalInvitation,
   } = ctx
 
   const ACCOUNTS_FILE = path.join(DATA_DIR, 'client_portal_accounts.json')
@@ -474,8 +475,9 @@ function mountClientPortal(app, ctx) {
       return res.status(400).json({ error: 'Choose a PIN between 6 and 12 characters' })
     }
 
-    const invitations = global.__saip_portals || {}
-    const invitation = invitations[inviteToken]
+    const invitation = typeof getPortalInvitation === 'function'
+      ? getPortalInvitation(inviteToken)
+      : (global.__saip_portals || {})[inviteToken]
     if (!invitation) return res.status(404).json({ error: 'Invitation link is invalid or has been revoked' })
     if (invitation.expires && new Date(invitation.expires).getTime() <= Date.now()) {
       return res.status(410).json({ error: 'This invitation has expired. Ask the business to send a new link.' })
