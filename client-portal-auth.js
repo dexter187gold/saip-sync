@@ -457,6 +457,100 @@ function mountClientPortal(app, ctx) {
     }})
   })
 
+  /**
+   * Customer self-registration from a business-issued magic-link invitation.
+   * The invitation is scoped to one workspace + client, and the email must
+   * exactly match the email already held on that customer's business record.
+   */
+  app.post('/api/client-portal/register-from-link', loginRateLimit || ((_r, _s, n) => n()), (req, res) => {
+    const body = req.body || {}
+    const email = safeEmail(body.email)
+    const pin = String(body.pin || '').trim()
+    const inviteToken = String(body.inviteToken || body.token || '').trim()
+    if (!inviteToken || !email || !pin) {
+      return res.status(400).json({ error: 'Invitation link, registered email and PIN are required' })
+    }
+    if (pin.length < 6 || pin.length > 12) {
+      return res.status(400).json({ error: 'Choose a PIN between 6 and 12 characters' })
+    }
+
+    const invitations = global.__saip_portals || {}
+    const invitation = invitations[inviteToken]
+    if (!invitation) return res.status(404).json({ error: 'Invitation link is invalid or has been revoked' })
+    if (invitation.expires && new Date(invitation.expires).getTime() <= Date.now()) {
+      return res.status(410).json({ error: 'This invitation has expired. Ask the business to send a new link.' })
+    }
+
+    const ownerId = String(invitation.userId || '')
+    const clientId = String(invitation.clientId || '')
+    const ws = workspaces[ownerId]
+    if (!ownerId || !clientId || !ws?.data) {
+      return res.status(409).json({ error: 'The business workspace is not available. Ask them to refresh the invitation.' })
+    }
+    const client = (ws.data.clients || []).find((row) => String(row.id) === clientId)
+    if (!client) return res.status(404).json({ error: 'The customer record linked to this invitation could not be found' })
+    const registeredEmail = safeEmail(client.email || client.contactEmail)
+    if (!registeredEmail || registeredEmail !== email) {
+      return res.status(403).json({ error: 'Use the email address registered with this business. If it is incorrect, ask the business to update your customer record.' })
+    }
+
+    const accounts = loadAccounts()
+    const key = accountKey(ownerId, email)
+    const existing = accounts[key]
+    if (existing) {
+      return res.status(409).json({
+        error: existing.active === false
+          ? 'Portal access for this account is disabled. Contact the business to reactivate it.'
+          : 'A portal account already exists for this email. Sign in with your existing PIN or ask the business to reset it.',
+      })
+    }
+
+    const d = ws.data
+    const invoices = filterByClient(d.invoices, [clientId], email)
+    const quotes = filterByClient(d.quotes, [clientId], email)
+    const tickets = filterByClient(d.tickets, [clientId], email)
+    const payments = filterPaymentsByClient(d.payments, [clientId], email, invoices)
+    const snapshot = {
+      company: companyFromWorkspace(d, {}),
+      client,
+      invoices,
+      quotes,
+      tickets,
+      payments,
+      updatedAt: now(),
+    }
+    const ts = now()
+    const name = String(body.name || client.name || email).trim().slice(0, 120)
+    const account = {
+      workspaceOwnerId: ownerId,
+      clientId,
+      email,
+      name,
+      pin_hash: bcrypt.hashSync(pin, 10),
+      active: true,
+      createdAt: ts,
+      updatedAt: ts,
+      lastLoginAt: ts,
+      registrationSource: 'magic_link_invitation',
+      registeredAt: ts,
+      snapshot,
+    }
+    accounts[key] = account
+    saveAccounts(accounts)
+    auditPortal(ownerId, 'self_register_from_magic_link', email, { clientId, invitationToken: inviteToken.slice(0, 8) })
+
+    const session = clientToken({ email, clientId, workspaceOwnerId: ownerId, name })
+    const portalBase = process.env.CLIENT_PORTAL_URL || 'https://sa-invoice-pro-client-portal.pcrepairdex.workers.dev'
+    res.status(201).json({
+      ok: true,
+      token: session,
+      user: { email, name, clientId },
+      company: snapshot.company,
+      portalUrl: portalBase,
+      message: 'Your customer portal account is ready. Use your email and PIN to sign in next time.',
+    })
+  })
+
   app.post('/api/client-portal/login', loginRateLimit || ((_r, _s, n) => n()), (req, res) => {
     const email = safeEmail(req.body?.email || req.body?.username)
     const pin = String(req.body?.pin || req.body?.password || '').trim()
