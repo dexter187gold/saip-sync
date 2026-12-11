@@ -30,6 +30,7 @@ function harness(t) {
     patch(route, ...handlers) { routes.set('PATCH ' + route, handlers) },
   }
   const workspaces = {}
+  let portalInvitations = {}
   mountClientPortal(app, {
     DATA_DIR: dir,
     loadJson(file, fallback) {
@@ -46,6 +47,7 @@ function harness(t) {
       return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ? email : null
     },
     git: null,
+    getPortalInvitation(token) { return portalInvitations[String(token || '')] || null },
   })
   async function call(method, route, { actorId = 'owner-1', clientUser = null, params = {}, query = {}, body = {} } = {}) {
     const handlers = routes.get(method + ' ' + route)
@@ -66,7 +68,7 @@ function harness(t) {
     middleware({ headers: { authorization: 'Bearer ' + token } }, res, () => { nextCalled = true })
     return { statusCode, payload, nextCalled }
   }
-  return { call, dir, workspaces, authenticateClient }
+  return { call, dir, workspaces, authenticateClient, setPortalInvitations(value) { portalInvitations = value || {} }
 }
 
 test('owner portal account list is workspace-scoped and excludes secrets/snapshots', async (t) => {
@@ -432,14 +434,12 @@ test('client and business presence reports online status without exposing accoun
 
 test('customer can self-register only from their own valid magic-link invitation', async (t) => {
   const h = harness(t)
-  const previousPortals = global.__saip_portals
-  t.after(() => { global.__saip_portals = previousPortals })
   const inviteToken = 'invite-customer-one'
   const expires = new Date(Date.now() + 86400000).toISOString()
-  global.__saip_portals = {
+  h.setPortalInvitations({
     [inviteToken]: { userId: 'owner-1', clientId: 'client-1', expires },
     'other-workspace-invite': { userId: 'owner-2', clientId: 'client-2', expires },
-  }
+  })
   h.workspaces['owner-1'] = { data: {
     company: { name: 'Workshop One', email: 'office@example.com' },
     clients: [{ id: 'client-1', name: 'Client One', email: 'client@example.com' }],
