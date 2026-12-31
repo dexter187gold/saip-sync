@@ -7,6 +7,7 @@ const path = require('path')
 const fs = require('fs')
 const crypto = require('crypto')
 const { isSessionIdentityValid } = require('./security')
+const { mountCommercialEntitlements } = require('./commercial-entitlements')
 
 function mountAdmin(app, ctx) {
   const {
@@ -378,6 +379,7 @@ function mountAdmin(app, ctx) {
     }
   })
 
+  mountCommercialEntitlements(app, { JWT_SECRET, DATA_DIR: ctx.DATA_DIR, now })
   console.log('[admin] multi-tenant admin API mounted (create/delete/patch users)')
 }
 
